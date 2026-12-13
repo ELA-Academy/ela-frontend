@@ -10,11 +10,17 @@ const AdminOrITRoute = () => {
     return <div>Loading...</div>;
   }
 
+  const deptList = Array.isArray(user?.departmentNames)
+    ? user.departmentNames
+    : Array.isArray(user?.department_names)
+    ? user.department_names
+    : [];
+
   const isITUser = user && (
     user.role === "superadmin" || (
-      user.role === "staff" && Array.isArray(user.departmentNames) &&
-      user.departmentNames.some((name) =>
-        /\b(it|information technology|info tech|tech|administration|admin)\b/i.test((name || "").trim())
+      ["staff", "admin"].includes(user.role) &&
+      deptList.some((name) =>
+        /\b(it|i\.t\.?|information technology|info tech|tech|technology|administration|admin)\b/i.test((name || "").trim())
       )
     )
   );

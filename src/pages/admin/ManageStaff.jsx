@@ -15,11 +15,13 @@ import { PencilSquare, Trash } from "react-bootstrap-icons";
 import { Plus } from "lucide-react";
 import Select from "react-select"; // --- NEW IMPORT ---
 import api from "../../utils/api";
+import { useAuth } from "../../context/AuthContext";
 import PageHeader from "../../components/admin/PageHeader";
 import { TableSkeleton } from "../../components/Skeleton";
 import DeleteConfirmModal from "../../components/admin/DeleteConfirmModal";
 
 const ManageStaff = () => {
+  const { user } = useAuth();
   const [staffList, setStaffList] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -172,7 +174,7 @@ const ManageStaff = () => {
                         {staff.role === "teacher" ? "Teacher" : "Staff"}
                       </Badge>
                     </td>
-                    <td>{staff.department_names.join(", ")}</td>
+                    <td>{(staff.department_names || []).join(", ")}</td>
                     <td>
                       <Badge bg={staff.is_active ? "success" : "secondary"}>
                         {staff.is_active ? "Active" : "Inactive"}
@@ -187,17 +189,23 @@ const ManageStaff = () => {
                           <PencilSquare size={20} />
                         </Button>
                       </OverlayTrigger>
-                      <OverlayTrigger overlay={<Tooltip>Delete</Tooltip>}>
-                        <Button
-                          variant="link"
-                          onClick={() => {
-                            setStaffToDelete(staff);
-                            setShowDeleteModal(true);
-                          }}
-                        >
-                          <Trash size={20} />
-                        </Button>
-                      </OverlayTrigger>
+                      {!(
+                        user?.role !== "superadmin" &&
+                        ((user?.id && staff.id === user.id) ||
+                          (user?.email && staff.email?.toLowerCase() === user.email.toLowerCase()))
+                      ) && (
+                        <OverlayTrigger overlay={<Tooltip>Delete</Tooltip>}>
+                          <Button
+                            variant="link"
+                            onClick={() => {
+                              setStaffToDelete(staff);
+                              setShowDeleteModal(true);
+                            }}
+                          >
+                            <Trash size={20} />
+                          </Button>
+                        </OverlayTrigger>
+                      )}
                     </td>
                   </tr>
                 ))}

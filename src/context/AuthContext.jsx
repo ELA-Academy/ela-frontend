@@ -218,14 +218,22 @@ export const AuthProvider = ({ children }) => {
             api.get("/profile")
               .then((res) => {
                 if (res.data) {
-                  const freshDeps = res.data.departments || [];
+                  const freshDeps = Array.isArray(res.data.department_names)
+                    ? res.data.department_names
+                    : Array.isArray(res.data.departments)
+                    ? res.data.departments
+                    : (decoded.departmentNames || []);
+                  const freshRoutes = Array.isArray(res.data.dashboard_routes)
+                    ? res.data.dashboard_routes
+                    : (decoded.dashboardRoutes || []);
                   setUser({
                     id: decoded.id,
                     email: decoded.sub,
                     name: res.data.name || decoded.name,
                     role: decoded.role,
                     departmentNames: freshDeps,
-                    dashboardRoutes: decoded.dashboardRoutes || [],
+                    department_names: freshDeps,
+                    dashboardRoutes: freshRoutes,
                   });
                 }
               })

@@ -77,8 +77,11 @@ const GustoProfilePage = () => {
   useEffect(() => {
     fetchProfile();
     fetchStripeStatus();
-    if (searchParams.get("stripe_connect") === "return") {
+    const connectState = searchParams.get("stripe_connect");
+    if (connectState === "return") {
       showNotice("Returned from Stripe payout setup. Status refreshed.");
+    } else if (connectState === "refresh") {
+      showNotice("Your Stripe onboarding session expired. Click 'Connect Payouts with Stripe' to resume.", "error");
     }
   }, []);
 

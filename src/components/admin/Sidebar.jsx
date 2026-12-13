@@ -68,9 +68,9 @@ const Sidebar = ({ collapsed, setCollapsed }) => {
   ];
 
   const isITUser = user?.role === "superadmin" || (
-    user?.role === "staff" && (
-      (Array.isArray(user?.departmentNames) && user.departmentNames.some(name => /\b(it|i\.t\.|tech|technology|information|admin|system|support)\b/i.test(name.trim()))) ||
-      (Array.isArray(user?.department_names) && user.department_names.some(name => /\b(it|i\.t\.|tech|technology|information|admin|system|support)\b/i.test(name.trim())))
+    ["staff", "admin"].includes(user?.role) && (
+      (Array.isArray(user?.departmentNames) && user.departmentNames.some(name => /\b(it|i\.t\.?|tech|technology|information|admin(?:istration)?|system|support)\b/i.test((name || "").trim()))) ||
+      (Array.isArray(user?.department_names) && user.department_names.some(name => /\b(it|i\.t\.?|tech|technology|information|admin(?:istration)?|system|support)\b/i.test((name || "").trim())))
     )
   );
 
