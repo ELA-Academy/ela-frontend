@@ -71,8 +71,21 @@ import AdministrationLayout from "./components/admin/administration/Administrati
 import PayrollLayout from "./components/admin/payroll/PayrollLayout";
 import PayrollHomePage from "./components/admin/payroll/PayrollHomePage";
 import PayrollPeoplePage from "./components/admin/payroll/PayrollPeoplePage";
+import PayrollAddPersonPage from "./components/admin/payroll/PayrollAddPersonPage";
 import PayrollStaffProfilePage from "./components/admin/payroll/PayrollStaffProfilePage";
 import PayrollPayPage from "./components/admin/payroll/PayrollPayPage";
+import PayrollPayHistoryPage from "./components/admin/payroll/PayrollPayHistoryPage";
+import PayrollContractorPaymentSummaryPage from "./components/admin/payroll/PayrollContractorPaymentSummaryPage";
+import PayrollTimesheetsPage from "./components/admin/payroll/PayrollTimesheetsPage";
+import PayrollContractorTimesheetDetailPage from "./components/admin/payroll/PayrollContractorTimesheetDetailPage";
+import PayrollDocumentsPage from "./components/admin/payroll/PayrollDocumentsPage";
+import PayrollDocumentWizardPage from "./components/admin/payroll/PayrollDocumentWizardPage";
+import PayrollDocumentViewerPage from "./components/admin/payroll/PayrollDocumentViewerPage";
+import PayrollEnumerationPage from "./components/admin/payroll/PayrollEnumerationPage";
+import PayrollPermissionsPage from "./components/admin/payroll/PayrollPermissionsPage";
+import PayrollReportsPage from "./components/admin/payroll/PayrollReportsPage";
+import PayrollPerformancePage from "./components/admin/payroll/PayrollPerformancePage";
+import PayrollTimeSettingsPage from "./components/admin/payroll/PayrollTimeSettingsPage";
 import PayrollSectionPlaceholder from "./components/admin/payroll/PayrollSectionPlaceholder";
 import { CircleDollarSign as IconPay, BarChart2 as IconReports, Landmark as IconTaxes, Clock as IconClock, FileText as IconDocs, DollarSign as IconMoney } from "lucide-react";
 
@@ -85,6 +98,7 @@ import GustoProfilePage from "./pages/timetracking/GustoProfilePage";
 import GustoPayPage from "./pages/timetracking/GustoPayPage";
 import GustoBenefitsPage from "./pages/timetracking/GustoBenefitsPage";
 import GustoDocumentsPage from "./pages/timetracking/GustoDocumentsPage";
+import GustoDocumentSignPage from "./pages/timetracking/GustoDocumentSignPage";
 import GustoPerformancePage from "./pages/timetracking/GustoPerformancePage";
 import GustoSettingsPage from "./pages/timetracking/GustoSettingsPage";
 import GustoMyAccountPage from "./pages/timetracking/GustoMyAccountPage";
@@ -236,12 +250,26 @@ function App() {
                 <Route path="payroll" element={<PayrollLayout />}>
                   <Route index element={<PayrollHomePage />} />
                   <Route path="people" element={<PayrollPeoplePage />} />
+                  <Route path="people/add" element={<PayrollAddPersonPage />} />
                   <Route path="people/:staffId" element={<PayrollStaffProfilePage />} />
                   <Route path="pay" element={<PayrollPayPage />} />
-                  <Route path="reports" element={<PayrollSectionPlaceholder title="Reports" description="Generate audit logs, wage summaries, and tax compliance exports." icon={IconReports} />} />
+                  <Route path="pay/history" element={<PayrollPayHistoryPage />} />
+                  <Route path="pay/contractors/:paymentId" element={<PayrollContractorPaymentSummaryPage />} />
+                  <Route path="reports" element={<PayrollReportsPage />} />
                   <Route path="taxes" element={<PayrollSectionPlaceholder title="Taxes & compliance" description="State and federal tax withholdings, unemployment insurance, and Form 1099-NEC." icon={IconTaxes} />} />
-                  <Route path="time-attendance" element={<PayrollSectionPlaceholder title="Time & attendance" description="Review clocked hours, approved timesheets, and overtime tracking." icon={IconClock} />} />
-                  <Route path="documents" element={<PayrollSectionPlaceholder title="Documents" description="Contracts, Form W-9, employee handbooks, and signed agreements." icon={IconDocs} />} />
+                  <Route path="time-attendance" element={<Navigate to="/admin/payroll/time-attendance/time-tracking" replace />} />
+                  <Route path="time-attendance/time-tracking" element={<PayrollTimesheetsPage />} />
+                  <Route path="time-attendance/settings" element={<PayrollTimeSettingsPage />} />
+                  <Route path="time-attendance/timesheets/:contractorId" element={<PayrollContractorTimesheetDetailPage />} />
+                  <Route path="time-attendance/time-off" element={<PayrollSectionPlaceholder title="Time off" description="Review paid time off requests, sick days, and staff leave balances." icon={IconClock} />} />
+                  <Route path="time-attendance/scheduling" element={<PayrollSectionPlaceholder title="Scheduling" description="Manage shift assignments, classroom schedules, and instructor rotations." icon={IconClock} />} />
+                  <Route path="documents" element={<PayrollDocumentsPage />} />
+                  <Route path="documents/new" element={<PayrollDocumentWizardPage />} />
+                  <Route path="documents/:docId/edit" element={<PayrollDocumentWizardPage />} />
+                  <Route path="documents/artifacts/:assignmentId" element={<PayrollDocumentViewerPage />} />
+                  <Route path="enumeration" element={<PayrollEnumerationPage />} />
+                  <Route path="permissions" element={<PayrollPermissionsPage />} />
+                  <Route path="performance" element={<PayrollPerformancePage />} />
                   <Route path="money" element={<PayrollSectionPlaceholder title="Money" description="Stripe connected treasury accounts, payout schedules, and bank reserves." icon={IconMoney} />} />
                 </Route>
                 <Route path="my-dashboard" element={<GenericDashboard />} />
@@ -259,6 +287,7 @@ function App() {
                 <Route path="pay" element={<GustoPayPage />} />
                 <Route path="benefits" element={<GustoBenefitsPage />} />
                 <Route path="documents" element={<GustoDocumentsPage />} />
+                <Route path="documents/:assignmentId" element={<GustoDocumentSignPage />} />
                 <Route path="performance" element={<GustoPerformancePage />} />
                 <Route path="settings" element={<GustoSettingsPage />} />
                 <Route path="my-account" element={<GustoMyAccountPage />} />

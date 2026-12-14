@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { NavLink } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
+import { getMyPayrollAccess } from "../../services/payrollService";
 import {
   LayoutDashboard,
   FolderKanban,
@@ -67,20 +68,35 @@ const Sidebar = ({ collapsed, setCollapsed }) => {
   ];
 
   const isITUser = user?.role === "superadmin" || (
-    user?.role === "staff" && (
-      (Array.isArray(user?.departmentNames) && user.departmentNames.some(name => /\b(it|i\.t\.|tech|technology|information|admin|system|support)\b/i.test(name.trim()))) ||
-      (Array.isArray(user?.department_names) && user.department_names.some(name => /\b(it|i\.t\.|tech|technology|information|admin|system|support)\b/i.test(name.trim())))
+    ["staff", "admin"].includes(user?.role) && (
+      (Array.isArray(user?.departmentNames) && user.departmentNames.some(name => /\b(it|i\.t\.?|tech|technology|information|admin(?:istration)?|system|support)\b/i.test((name || "").trim()))) ||
+      (Array.isArray(user?.department_names) && user.department_names.some(name => /\b(it|i\.t\.?|tech|technology|information|admin(?:istration)?|system|support)\b/i.test((name || "").trim())))
     )
   );
 
-  // Accounting Department + Super Admin access to Payroll & Time Tracking
-  const isAccountingOrSuperAdmin = user?.role === "superadmin" || (
-    user?.role === "staff" && (
-      (Array.isArray(user?.departmentNames) && user.departmentNames.some(name => /accounting/i.test(name.trim()))) ||
-      (Array.isArray(user?.department_names) && user.department_names.some(name => /accounting/i.test(name.trim()))) ||
-      (user?.department && /accounting/i.test(user.department))
-    )
-  );
+  // Accounting, IT/Admin, HR, + Super Admin access to Payroll & Time Tracking
+  const allUserDeptNames = [
+    ...(Array.isArray(user?.departmentNames) ? user.departmentNames : []),
+    ...(Array.isArray(user?.department_names) ? user.department_names : []),
+    ...(Array.isArray(user?.departments) ? user.departments.map(d => (typeof d === "string" ? d : d?.name || "")) : []),
+    ...(user?.department ? [user.department] : [])
+  ].filter(Boolean);
+
+  const [hasPayrollAccess, setHasPayrollAccess] = useState(user?.role === "superadmin");
+
+  useEffect(() => {
+    if (!user) return;
+    if (user.role === "superadmin") {
+      setHasPayrollAccess(true);
+      return;
+    }
+    getMyPayrollAccess()
+      .then((res) => setHasPayrollAccess(Boolean(res?.has_access)))
+      .catch(() => setHasPayrollAccess(false));
+  }, [user]);
+
+  const isAccountingOrSuperAdmin =
+    user?.role === "superadmin" || hasPayrollAccess;
 
   const managementLinks = [
     { path: "/admin/students", icon: GraduationCap, label: "Students", role: ["superadmin", "staff"] }

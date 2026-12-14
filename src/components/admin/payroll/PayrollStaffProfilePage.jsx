@@ -22,10 +22,13 @@ import {
   FileText,
   Clock,
   History,
-  AlertCircle
+  AlertCircle,
+  Send,
+  Bell
 } from "lucide-react";
-import { Modal, Button, Form, Table } from "react-bootstrap";
+import { Modal, Offcanvas, Button, Form, Table } from "react-bootstrap";
 import { getStaffById, updateStaff, updateStaffCompensation, getAllStaff } from "../../../services/staffService";
+import { getStaffDocumentsForAdmin, remindDocumentAssignment, remindAllStaffDocuments, getAdminStaffPayments } from "../../../services/payrollService";
 import "../../../styles/GustoTheme.css";
 
 const PayrollStaffProfilePage = () => {
@@ -33,6 +36,7 @@ const PayrollStaffProfilePage = () => {
   const navigate = useNavigate();
 
   const [staff, setStaff] = useState(null);
+  const [staffPayments, setStaffPayments] = useState([]);
   const [allStaffList, setAllStaffList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeSubTab, setActiveSubTab] = useState("work"); // "work" | "pay" | "personal" | "documents" | "performance" | "apps"
@@ -73,6 +77,7 @@ const PayrollStaffProfilePage = () => {
     pronouns: "",
     ssn_last4: "",
     birthday: "",
+    work_email: "",
     personal_email: "",
     phone: "",
     street: "",
@@ -92,108 +97,47 @@ const PayrollStaffProfilePage = () => {
   const [addDocModalOpen, setAddDocModalOpen] = useState(false);
   const [manage1099ModalOpen, setManage1099ModalOpen] = useState(false);
   const [previewDocModal, setPreviewDocModal] = useState(null);
+  const [reminderModalOpen, setReminderModalOpen] = useState(false);
+  const [selectedDocForReminder, setSelectedDocForReminder] = useState(null);
+  const [isBulkReminder, setIsBulkReminder] = useState(false);
+  const [sendingReminder, setSendingReminder] = useState(false);
 
   // New Document Form State
   const [newDocTitle, setNewDocTitle] = useState("");
   const [newDocType, setNewDocType] = useState("policy");
   const [newDocRequiresAck, setNewDocRequiresAck] = useState(true);
 
-  const [documentsList, setDocumentsList] = useState([
-    {
-      id: "doc-1",
-      name: "Form 1099: 2025",
-      desc: "Form 1099 records your annual income as a contractor.",
-      status: "Filed",
-      statusDate: "Feb 2, 2026",
-      type: "tax",
-      canView: false,
-      hasMenu: true
-    },
-    {
-      id: "doc-2",
-      name: "Form 1099: 2024",
-      desc: "Form 1099 records your annual income as a contractor.",
-      status: "Filed",
-      statusDate: "Jan 16, 2025",
-      type: "tax",
-      canView: false,
-      hasMenu: true
-    },
-    {
-      id: "doc-3",
-      name: "PTO/Leave Notification Form",
-      desc: "Employer provided document",
-      status: "Acknowledged",
-      statusDate: "Aug 20, 2024",
-      type: "policy",
-      canView: true,
-      hasMenu: false
-    },
-    {
-      id: "doc-4",
-      name: "ELA Academy Employee Handbook",
-      desc: "Employer provided document",
-      status: "Signed",
-      statusDate: "Aug 14, 2024",
-      type: "handbook",
-      canView: true,
-      hasMenu: false
-    },
-    {
-      id: "doc-5",
-      name: "Pay Schedule 2026",
-      desc: "Employer provided document",
-      status: "Acknowledged",
-      statusDate: "Aug 14, 2024",
-      type: "schedule",
-      canView: true,
-      hasMenu: false
-    },
-    {
-      id: "doc-6",
-      name: "2027 Pay Schedule",
-      desc: "Employer provided document",
-      status: "Acknowledged",
-      statusDate: "Aug 14, 2024",
-      type: "schedule",
-      canView: true,
-      hasMenu: false
-    },
-    {
-      id: "doc-7",
-      name: "2028 Pay Schedule",
-      desc: "Employer provided document",
-      status: "Acknowledged",
-      statusDate: "Aug 14, 2024",
-      type: "schedule",
-      canView: true,
-      hasMenu: false
-    },
-    {
-      id: "doc-8",
-      name: "2025 Pay Schedule",
-      desc: "Employer provided document",
-      status: "Acknowledged",
-      statusDate: "Aug 14, 2024",
-      type: "schedule",
-      canView: true,
-      hasMenu: false
-    },
-    {
-      id: "doc-9",
-      name: "2029 Pay Schedule",
-      desc: "Employer provided document",
-      status: "Acknowledged",
-      statusDate: "Aug 14, 2024",
-      type: "schedule",
-      canView: true,
-      hasMenu: false
+  const [documentsList, setDocumentsList] = useState([]);
+
+  const fetchStaffDocuments = async () => {
+    try {
+      const res = await getStaffDocumentsForAdmin(staffId);
+      const docs = (res.documents || []).map((a) => ({
+        id: a.id,
+        document_id: a.document_id,
+        name: a.document_title,
+        desc: a.document_description || "Employer provided document",
+        status: a.status,
+        is_locked: Boolean(a.is_locked),
+        statusDate: a.signed_at
+          ? new Date(a.signed_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+          : a.assigned_at
+          ? new Date(a.assigned_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+          : "",
+        type: (a.document_category || "policy").toLowerCase(),
+        canView: true,
+        hasMenu: false
+      }));
+      setDocumentsList(docs);
+    } catch (e) {
+      setDocumentsList([]);
     }
-  ]);
+  };
 
   useEffect(() => {
     fetchStaffDetails();
     fetchRoster();
+    fetchStaffDocuments();
   }, [staffId]);
 
   const fetchRoster = async () => {
@@ -209,37 +153,42 @@ const PayrollStaffProfilePage = () => {
   const fetchStaffDetails = async () => {
     try {
       setLoading(true);
-      const data = await getStaffById(staffId);
+      const [data, paymentsRes] = await Promise.all([
+        getStaffById(staffId),
+        getAdminStaffPayments(staffId).catch(() => ({ payments: [] }))
+      ]);
       setStaff(data);
-      // Init form states
+      setStaffPayments(paymentsRes?.payments || []);
+      // Init form states strictly from real DB values (zero mock fallbacks)
       setCompJobTitle(data.job_title || "");
-      setCompRate(data.hourly_rate ? String(data.hourly_rate) : "30.00");
+      setCompRate(data.hourly_rate ? String(data.hourly_rate) : "");
       setCompReceivesTips(Boolean(data.receives_tips));
 
-      setRoleJobTitle(data.job_title || "Accounting Manager");
-      setRoleDepartment(data.department || "Accounting Department");
+      setRoleJobTitle(data.job_title || "");
+      setRoleDepartment(data.department || "");
       setRoleWorkEmail(data.work_email || data.email || "");
-      setRoleManager(data.manager_name || "Marcus Cooper");
+      setRoleManager(data.manager_name || "");
 
       const addr = data.address || {};
       const emg = data.emergency_contact || {};
       setPersonalForm({
         preferred_name: data.preferred_name || data.name || "",
         legal_name: data.legal_name || data.name || "",
-        pronouns: data.pronouns || "she/her/hers",
-        ssn_last4: data.ssn_last4 || "7600",
-        birthday: data.birthday || "October 14, 1992",
-        personal_email: data.personal_email || data.email || "",
-        phone: data.phone || "+1 (404) 555-0192",
-        street: addr.street || "1420 Peachtree St NE, Apt 4B",
-        city: addr.city || "Atlanta",
-        state: addr.state || "GA",
-        zip: addr.zip || "30309",
+        pronouns: data.pronouns || "",
+        ssn_last4: data.ssn_last4 || "",
+        birthday: data.birthday || "",
+        work_email: data.work_email || data.email || "",
+        personal_email: data.personal_email || "",
+        phone: data.phone || "",
+        street: addr.street || "",
+        city: addr.city || "",
+        state: addr.state || "",
+        zip: addr.zip || "",
         country: addr.country || "United States of America",
-        emg_name: emg.name || "David Rigsby",
-        emg_relationship: emg.relationship || "Spouse",
-        emg_phone: emg.phone || "+1 (404) 555-0188",
-        emg_email: emg.email || "david.rigsby@example.com"
+        emg_name: emg.name || "",
+        emg_relationship: emg.relationship || "",
+        emg_phone: emg.phone || "",
+        emg_email: emg.email || ""
       });
     } catch (err) {
       console.error("Failed to load staff profile:", err);
@@ -309,6 +258,7 @@ const PayrollStaffProfilePage = () => {
         pronouns: personalForm.pronouns,
         ssn_last4: personalForm.ssn_last4,
         birthday: personalForm.birthday,
+        work_email: personalForm.work_email,
         personal_email: personalForm.personal_email,
         phone: personalForm.phone,
         address: {
@@ -631,7 +581,7 @@ const PayrollStaffProfilePage = () => {
                     <div>
                       <div style={{ fontSize: "0.85rem", color: "#6b7280" }}>Manager</div>
                       <div style={{ fontSize: "0.95rem", color: "#1d4ed8", fontWeight: 500, marginTop: "0.25rem", textDecoration: "underline" }}>
-                        {staff.manager_name || "Marcus Cooper"}
+                        {staff.manager_name || "Not assigned"}
                       </div>
                     </div>
                     <button
@@ -722,7 +672,7 @@ const PayrollStaffProfilePage = () => {
                         Bank Account #1 (Checking)
                       </div>
                       <div style={{ fontSize: "0.85rem", color: "#6b7280", marginTop: "0.15rem" }}>
-                        XXXX{staff.ssn_last4 || "7600"}
+                        {staff.bank_account_last4 ? `•••• ${staff.bank_account_last4}` : "Not set"}
                       </div>
                     </div>
                     <button
@@ -820,28 +770,37 @@ const PayrollStaffProfilePage = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      <tr style={{ borderBottom: "1px solid #f3f4f6" }}>
-                        <td style={{ padding: "0.85rem 0.5rem", color: "#111827" }}>Oct 2, 2026</td>
-                        <td style={{ padding: "0.85rem 0.5rem", color: "#4b5563" }}>Direct deposit</td>
-                        <td style={{ padding: "0.85rem 0.5rem" }}>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", color: "#1d4ed8", fontSize: "0.8rem", fontWeight: 600 }}>
-                            ● Complete
-                          </span>
-                        </td>
-                        <td style={{ padding: "0.85rem 0.5rem", fontWeight: 600, color: "#111827" }}>$1,200.00</td>
-                        <td style={{ padding: "0.85rem 0.5rem", color: "#9ca3af", cursor: "pointer" }}>⋮</td>
-                      </tr>
-                      <tr style={{ borderBottom: "1px solid #f3f4f6" }}>
-                        <td style={{ padding: "0.85rem 0.5rem", color: "#111827" }}>Sep 18, 2026</td>
-                        <td style={{ padding: "0.85rem 0.5rem", color: "#4b5563" }}>Direct deposit</td>
-                        <td style={{ padding: "0.85rem 0.5rem" }}>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", color: "#1d4ed8", fontSize: "0.8rem", fontWeight: 600 }}>
-                            ● Complete
-                          </span>
-                        </td>
-                        <td style={{ padding: "0.85rem 0.5rem", fontWeight: 600, color: "#111827" }}>$1,200.00</td>
-                        <td style={{ padding: "0.85rem 0.5rem", color: "#9ca3af", cursor: "pointer" }}>⋮</td>
-                      </tr>
+                      {staffPayments.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} style={{ padding: "1.25rem 0.5rem", color: "#6b7280", textAlign: "center" }}>
+                            No payments recorded for this team member yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        staffPayments.slice(0, 5).map((p) => (
+                          <tr key={p.id} style={{ borderBottom: "1px solid #f3f4f6" }}>
+                            <td style={{ padding: "0.85rem 0.5rem", color: "#111827" }}>{p.pay_date || (p.paid_at ? p.paid_at.slice(0, 10) : "—")}</td>
+                            <td style={{ padding: "0.85rem 0.5rem", color: "#4b5563" }}>{p.payment_method || "Direct deposit"}</td>
+                            <td style={{ padding: "0.85rem 0.5rem" }}>
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", color: "#1d4ed8", fontSize: "0.8rem", fontWeight: 600 }}>
+                                ● {p.status || "Paid"}
+                              </span>
+                            </td>
+                            <td style={{ padding: "0.85rem 0.5rem", fontWeight: 600, color: "#111827" }}>
+                              ${Number(p.net_pay || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </td>
+                            <td style={{ padding: "0.85rem 0.5rem" }}>
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/admin/payroll/pay/contractors/${p.id}`)}
+                                style={{ background: "none", border: "none", color: "#2563eb", fontSize: "0.8rem", fontWeight: 600, cursor: "pointer" }}
+                              >
+                                Details
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -882,25 +841,37 @@ const PayrollStaffProfilePage = () => {
                   <div>
                     <div style={{ fontSize: "0.8rem", color: "#6b7280" }}>Pronouns</div>
                     <div style={{ fontSize: "0.9rem", color: "#111827", marginTop: "0.15rem" }}>
-                      {staff.pronouns || "she/her/hers"}
+                      {staff.pronouns || "—"}
                     </div>
                   </div>
                   <div>
                     <div style={{ fontSize: "0.8rem", color: "#6b7280" }}>Social Security number (SSN)</div>
                     <div style={{ fontSize: "0.9rem", color: "#111827", marginTop: "0.15rem" }}>
-                      ***-**-{staff.ssn_last4 || "7600"}
+                      {staff.ssn_last4 ? `***-**-${staff.ssn_last4}` : "Not provided"}
                     </div>
                   </div>
                   <div>
                     <div style={{ fontSize: "0.8rem", color: "#6b7280" }}>Birthday</div>
                     <div style={{ fontSize: "0.9rem", color: "#111827", marginTop: "0.15rem" }}>
-                      {staff.birthday || "October 14, 1992"}
+                      {staff.birthday || "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.8rem", color: "#6b7280" }}>Phone</div>
+                    <div style={{ fontSize: "0.9rem", color: "#111827", marginTop: "0.15rem" }}>
+                      {staff.phone || "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.8rem", color: "#6b7280" }}>Work email</div>
+                    <div style={{ fontSize: "0.9rem", color: "#111827", marginTop: "0.15rem" }}>
+                      {staff.work_email || staff.email || "—"}
                     </div>
                   </div>
                   <div>
                     <div style={{ fontSize: "0.8rem", color: "#6b7280" }}>Personal email</div>
                     <div style={{ fontSize: "0.9rem", color: "#111827", marginTop: "0.15rem" }}>
-                      {staff.personal_email || staff.email}
+                      {staff.personal_email || "—"}
                     </div>
                   </div>
                 </div>
@@ -920,9 +891,15 @@ const PayrollStaffProfilePage = () => {
                     </button>
                   </div>
                   <div style={{ fontSize: "0.875rem", color: "#374151", lineHeight: 1.5 }}>
-                    {staff.address?.street || "1420 Peachtree St NE, Apt 4B"}<br />
-                    {staff.address?.city || "Atlanta"}, {staff.address?.state || "GA"} {staff.address?.zip || "30309"}<br />
-                    {staff.address?.country || "United States of America"}
+                    {staff.address?.street || staff.address?.city ? (
+                      <>
+                        {staff.address?.street && <>{staff.address.street}<br /></>}
+                        {[staff.address?.city, staff.address?.state, staff.address?.zip].filter(Boolean).join(", ")}
+                        {staff.address?.country && <><br />{staff.address.country}</>}
+                      </>
+                    ) : (
+                      <span className="text-muted">Not provided yet.</span>
+                    )}
                   </div>
                 </div>
 
@@ -938,9 +915,18 @@ const PayrollStaffProfilePage = () => {
                     </button>
                   </div>
                   <div style={{ fontSize: "0.875rem", color: "#374151", lineHeight: 1.5 }}>
-                    <strong>{staff.emergency_contact?.name || "David Rigsby"}</strong> ({staff.emergency_contact?.relationship || "Spouse"})<br />
-                    Phone: {staff.emergency_contact?.phone || "+1 (404) 555-0188"}<br />
-                    Email: {staff.emergency_contact?.email || "david.rigsby@example.com"}
+                    {staff.emergency_contact?.name || staff.emergency_contact?.phone ? (
+                      <>
+                        <strong>{staff.emergency_contact?.name || "—"}</strong>
+                        {staff.emergency_contact?.relationship ? ` (${staff.emergency_contact.relationship})` : ""}
+                        <br />
+                        Phone: {staff.emergency_contact?.phone || "—"}
+                        <br />
+                        Email: {staff.emergency_contact?.email || "—"}
+                      </>
+                    ) : (
+                      <span className="text-muted">Not provided yet.</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -959,11 +945,54 @@ const PayrollStaffProfilePage = () => {
                   marginBottom: "1.5rem"
                 }}
               >
-                <h2 style={{ fontSize: "1.35rem", fontWeight: 700, color: "#111827", margin: 0 }}>
-                  Documents
-                </h2>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
+                  <h2 style={{ fontSize: "1.35rem", fontWeight: 700, color: "#111827", margin: 0 }}>
+                    Documents
+                  </h2>
+                  {documentsList.filter((d) => d.status === "Needs acknowledgement" || d.status === "Needs signature").length > 0 && (
+                    <span
+                      style={{
+                        backgroundColor: "#fef3c7",
+                        color: "#b45309",
+                        border: "1px solid #fde68a",
+                        padding: "0.2rem 0.6rem",
+                        borderRadius: "12px",
+                        fontSize: "0.75rem",
+                        fontWeight: 600
+                      }}
+                    >
+                      {documentsList.filter((d) => d.status === "Needs acknowledgement" || d.status === "Needs signature").length} need attention
+                    </span>
+                  )}
+                </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                  {documentsList.filter((d) => d.status === "Needs acknowledgement" || d.status === "Needs signature").length > 0 && (
+                    <Button
+                      variant="outline-primary"
+                      size="sm"
+                      onClick={() => {
+                        setIsBulkReminder(true);
+                        setSelectedDocForReminder(null);
+                        setReminderModalOpen(true);
+                      }}
+                      style={{
+                        borderColor: "#2563eb",
+                        color: "#1d4ed8",
+                        backgroundColor: "#eff6ff",
+                        fontWeight: 600,
+                        borderRadius: "8px",
+                        padding: "0.45rem 0.95rem",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.4rem"
+                      }}
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      Send reminders ({documentsList.filter((d) => d.status === "Needs acknowledgement" || d.status === "Needs signature").length})
+                    </Button>
+                  )}
+
                   <Button
                     variant="outline-secondary"
                     size="sm"
@@ -983,7 +1012,7 @@ const PayrollStaffProfilePage = () => {
                   <Button
                     variant="primary"
                     size="sm"
-                    onClick={() => setAddDocModalOpen(true)}
+                    onClick={() => navigate("/admin/payroll/documents/new?status=active")}
                     style={{
                       backgroundColor: "#2563eb",
                       borderColor: "#2563eb",
@@ -1084,65 +1113,106 @@ const PayrollStaffProfilePage = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredDocs.map((doc) => (
-                      <tr key={doc.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                        <td style={{ padding: "0.95rem 0.5rem" }}>
-                          <div style={{ fontWeight: 600, color: "#1d4ed8", textDecoration: "underline", cursor: "pointer" }} onClick={() => setPreviewDocModal(doc)}>
-                            {doc.name}
-                          </div>
-                          <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "0.15rem" }}>
-                            {doc.desc}
-                          </div>
-                        </td>
+                    {filteredDocs.map((doc) => {
+                      const isPending = doc.status === "Needs acknowledgement" || doc.status === "Needs signature";
+                      const dotColor = isPending
+                        ? "#d97706"
+                        : doc.status === "Filed"
+                        ? "#059669"
+                        : doc.status === "Signed"
+                        ? "#1d4ed8"
+                        : "#64748b";
 
-                        <td style={{ padding: "0.95rem 0.5rem", verticalAlign: "middle" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-                            <span
-                              style={{
-                                width: "6px",
-                                height: "6px",
-                                borderRadius: "50%",
-                                backgroundColor: doc.status === "Filed" ? "#0284c7" : doc.status === "Signed" ? "#1d4ed8" : "#2563eb"
-                              }}
-                            />
-                            <span style={{ fontWeight: 600, color: "#1e293b", fontSize: "0.825rem" }}>
-                              {doc.status}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: "0.75rem", color: "#94a3b8", marginLeft: "14px", marginTop: "0.1rem" }}>
-                            {doc.statusDate}
-                          </div>
-                        </td>
+                      return (
+                        <tr key={doc.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                          <td style={{ padding: "0.95rem 0.5rem" }}>
+                            <div style={{ fontWeight: 600, color: "#1d4ed8", textDecoration: "underline", cursor: "pointer" }} onClick={() => navigate(`/admin/payroll/documents/artifacts/${doc.public_id || doc.id}`)}>
+                              {doc.name}
+                            </div>
+                            <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "0.15rem" }}>
+                              {doc.desc}
+                            </div>
+                          </td>
 
-                        <td style={{ padding: "0.95rem 0.5rem", verticalAlign: "middle", textAlign: "right" }}>
-                          {doc.hasMenu ? (
-                            <button
-                              type="button"
-                              onClick={() => setPreviewDocModal(doc)}
-                              style={{ background: "none", border: "none", color: "#64748b", cursor: "pointer", padding: "4px" }}
-                            >
-                              <MoreVertical className="w-4 h-4" />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setPreviewDocModal(doc)}
-                              style={{
-                                background: "none",
-                                border: "none",
-                                color: "#2563eb",
-                                fontWeight: 600,
-                                fontSize: "0.85rem",
-                                textDecoration: "underline",
-                                cursor: "pointer"
-                              }}
-                            >
-                              View
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                          <td style={{ padding: "0.95rem 0.5rem", verticalAlign: "middle" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                              <span
+                                style={{
+                                  width: "7px",
+                                  height: "7px",
+                                  borderRadius: "50%",
+                                  backgroundColor: dotColor
+                                }}
+                              />
+                              <span style={{ fontWeight: 600, color: isPending ? "#b45309" : "#1e293b", fontSize: "0.825rem" }}>
+                                {doc.status}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: "0.75rem", color: "#94a3b8", marginLeft: "14px", marginTop: "0.1rem" }}>
+                              {doc.statusDate}
+                            </div>
+                          </td>
+
+                          <td style={{ padding: "0.95rem 0.5rem", verticalAlign: "middle", textAlign: "right" }}>
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.85rem" }}>
+                              {isPending && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsBulkReminder(false);
+                                    setSelectedDocForReminder(doc);
+                                    setReminderModalOpen(true);
+                                  }}
+                                  style={{
+                                    background: "none",
+                                    border: "1px solid #bfdbfe",
+                                    color: "#1d4ed8",
+                                    backgroundColor: "#eff6ff",
+                                    padding: "0.2rem 0.55rem",
+                                    borderRadius: "6px",
+                                    fontSize: "0.775rem",
+                                    fontWeight: 600,
+                                    cursor: "pointer",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "0.25rem"
+                                  }}
+                                  title="Send reminder to staff"
+                                >
+                                  <Send className="w-3 h-3" /> Remind
+                                </button>
+                              )}
+
+                              {doc.hasMenu ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewDocModal(doc)}
+                                  style={{ background: "none", border: "none", color: "#64748b", cursor: "pointer", padding: "4px" }}
+                                >
+                                  <MoreVertical className="w-4 h-4" />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(`/admin/payroll/documents/artifacts/${doc.public_id || doc.id}`)}
+                                  style={{
+                                    background: "none",
+                                    border: "none",
+                                    color: "#2563eb",
+                                    fontWeight: 600,
+                                    fontSize: "0.85rem",
+                                    textDecoration: "underline",
+                                    cursor: "pointer"
+                                  }}
+                                >
+                                  View
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </Table>
               </div>
@@ -1551,23 +1621,127 @@ const PayrollStaffProfilePage = () => {
         </Modal.Footer>
       </Modal>
 
-      {/* COMPENSATION HISTORY MODAL (Replaces window.alert) */}
-      <Modal show={compHistoryModalOpen} onHide={() => setCompHistoryModalOpen(false)} centered>
-        <Modal.Header closeButton>
-          <Modal.Title style={{ fontSize: "1rem", fontWeight: 700 }}>Compensation Adjustments History</Modal.Title>
+      {/* COMPENSATION HISTORY MODAL (Exact Image 1 replica) */}
+      <Modal show={compHistoryModalOpen} onHide={() => setCompHistoryModalOpen(false)} centered size="lg">
+        <Modal.Header closeButton style={{ borderBottom: "none", padding: "1.25rem 1.5rem 0.5rem" }}>
+          <Modal.Title style={{ fontSize: "1.15rem", fontWeight: 700, color: "#111827" }}>
+            Compensation history
+          </Modal.Title>
         </Modal.Header>
-        <Modal.Body className="p-4 text-sm text-slate-700">
-          <div className="py-2 border-bottom">
-            <div className="fw-semibold text-slate-900">${parseFloat(staff.hourly_rate || 30).toFixed(2)}/hr</div>
-            <div className="text-xs text-slate-500">Effective Oct 6, 2026 • Annual Review adjustment</div>
+        <Modal.Body style={{ padding: "0.5rem 1.5rem 1.5rem" }}>
+          <div
+            style={{
+              border: "1px solid #e5e7eb",
+              borderRadius: "12px",
+              padding: "1.25rem 1.5rem",
+              backgroundColor: "#ffffff"
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", marginBottom: "1rem" }}>
+              <span style={{ fontSize: "1.05rem", fontWeight: 700, color: "#111827" }}>
+                {staff?.job_title || "Accounting Manager"}
+              </span>
+              <span
+                style={{
+                  backgroundColor: "#ecfdf5",
+                  color: "#059669",
+                  border: "1px solid #a7f3d0",
+                  padding: "0.15rem 0.55rem",
+                  borderRadius: "12px",
+                  fontSize: "0.75rem",
+                  fontWeight: 600
+                }}
+              >
+                Primary
+              </span>
+            </div>
+
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
+              <thead>
+                <tr style={{ borderBottom: "1px solid #e5e7eb", textAlign: "left", color: "#6b7280" }}>
+                  <th style={{ padding: "0.5rem 0", fontWeight: 600, width: "35%" }}>Effective date</th>
+                  <th style={{ padding: "0.5rem 0", fontWeight: 600, width: "35%" }}>Rate</th>
+                  <th style={{ padding: "0.5rem 0", fontWeight: 600 }}>Reason for change</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr style={{ borderBottom: "1px solid #f3f4f6" }}>
+                  <td style={{ padding: "0.85rem 0", color: "#111827" }}>Oct 6, 2026</td>
+                  <td style={{ padding: "0.85rem 0", color: "#111827" }}>
+                    ${parseFloat(staff?.hourly_rate || 30).toFixed(2)}<br />
+                    <span style={{ fontSize: "0.775rem", color: "#6b7280" }}>per hour</span>
+                  </td>
+                  <td style={{ padding: "0.85rem 0", color: "#6b7280" }}>—</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <div className="py-2 text-xs text-slate-500">
-            Previous rate: $28.00/hr (Jan 22, 2023 – Oct 5, 2026).
+        </Modal.Body>
+      </Modal>
+
+      {/* SEND REMINDER MODAL (For Unsigned / Pending Documents) */}
+      <Modal show={reminderModalOpen} onHide={() => setReminderModalOpen(false)} centered>
+        <Modal.Header closeButton>
+          <Modal.Title style={{ fontSize: "1.05rem", fontWeight: 700, color: "#111827", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <Bell className="w-4 h-4 text-amber-500" />
+            <span>Send Document Reminder</span>
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body className="p-4" style={{ fontSize: "0.875rem", color: "#374151" }}>
+          {isBulkReminder ? (
+            <div>
+              <p style={{ margin: "0 0 0.85rem" }}>
+                Send automated email and in-app reminders to <strong>{staffName}</strong> for all pending unsigned documents?
+              </p>
+              <div style={{ backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "0.75rem 1rem", fontSize: "0.8rem", color: "#475569" }}>
+                <div style={{ fontWeight: 600, marginBottom: "0.35rem" }}>Pending Documents:</div>
+                <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
+                  {documentsList
+                    .filter((d) => d.status === "Needs acknowledgement" || d.status === "Needs signature")
+                    .map((d) => (
+                      <li key={d.id} style={{ margin: "0.2rem 0" }}>{d.name}</li>
+                    ))}
+                </ul>
+              </div>
+            </div>
+          ) : (
+            <p style={{ margin: 0 }}>
+              Send an email and in-app reminder to <strong>{staffName}</strong> ({staff?.personal_email || staff?.email}) asking them to review and acknowledge <strong>"{selectedDocForReminder?.name}"</strong>?
+            </p>
+          )}
+
+          <div style={{ marginTop: "1rem", fontSize: "0.8rem", color: "#64748b" }}>
+            The recipient will receive a direct link to sign and acknowledge the document on their Time Tracking / ELA TT portal.
           </div>
         </Modal.Body>
         <Modal.Footer>
-          <Button variant="secondary" size="sm" onClick={() => setCompHistoryModalOpen(false)}>
-            Close
+          <Button variant="light" size="sm" onClick={() => setReminderModalOpen(false)} disabled={sendingReminder}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={async () => {
+              setSendingReminder(true);
+              try {
+                if (isBulkReminder) {
+                  const res = await remindAllStaffDocuments(staffId);
+                  showToast(`Reminders sent to ${staffName} for ${res.reminded_count || 0} pending documents.`);
+                } else if (selectedDocForReminder) {
+                  await remindDocumentAssignment(selectedDocForReminder.id);
+                  showToast(`Reminder sent to ${staffName} for "${selectedDocForReminder.name}".`);
+                }
+                setReminderModalOpen(false);
+              } catch (err) {
+                showToast(err?.response?.data?.error || "Failed to send reminder.");
+              } finally {
+                setSendingReminder(false);
+              }
+            }}
+            disabled={sendingReminder}
+            style={{ backgroundColor: "#2563eb", borderColor: "#2563eb", fontWeight: 600 }}
+          >
+            {sendingReminder ? "Sending..." : "Send Reminder"}
           </Button>
         </Modal.Footer>
       </Modal>
@@ -1578,7 +1752,7 @@ const PayrollStaffProfilePage = () => {
           <Modal.Title style={{ fontSize: "1rem", fontWeight: 700 }}>Bank Account Settings</Modal.Title>
         </Modal.Header>
         <Modal.Body className="p-4 text-sm">
-          <p className="text-slate-600 mb-3">Checking Account ending in XXXX{staff.ssn_last4 || "7600"}.</p>
+          <p className="text-slate-600 mb-3">Checking Account ending in {staff.bank_account_last4 ? `•••• ${staff.bank_account_last4}` : "Not set"}.</p>
           <Button variant="outline-primary" size="sm" className="w-100 mb-2" onClick={() => { setBankOptionsModalOpen(false); showToast("Micro-deposit verification re-sent."); }}>
             Re-verify Bank Account
           </Button>
@@ -1637,24 +1811,22 @@ const PayrollStaffProfilePage = () => {
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td>Oct 2, 2026</td>
-                <td>Direct Deposit</td>
-                <td className="fw-bold">$1,200.00</td>
-                <td><span className="badge bg-blue-100 text-blue-800">● Complete</span></td>
-              </tr>
-              <tr>
-                <td>Sep 18, 2026</td>
-                <td>Direct Deposit</td>
-                <td className="fw-bold">$1,200.00</td>
-                <td><span className="badge bg-blue-100 text-blue-800">● Complete</span></td>
-              </tr>
-              <tr>
-                <td>Sep 4, 2026</td>
-                <td>Direct Deposit</td>
-                <td className="fw-bold">$1,200.00</td>
-                <td><span className="badge bg-blue-100 text-blue-800">● Complete</span></td>
-              </tr>
+              {staffPayments.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="text-center text-muted py-4">
+                    No payments recorded for this team member yet.
+                  </td>
+                </tr>
+              ) : (
+                staffPayments.map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.pay_date || (p.paid_at ? p.paid_at.slice(0, 10) : "—")}</td>
+                    <td>{p.payment_method || "Direct deposit"}</td>
+                    <td className="fw-bold">${Number(p.net_pay || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td><span className="badge bg-blue-100 text-blue-800">● {p.status || "Paid"}</span></td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </Table>
         </Modal.Body>
@@ -1708,116 +1880,185 @@ const PayrollStaffProfilePage = () => {
         </Form>
       </Modal>
 
-      {/* EDIT PERSONAL DETAILS MODAL */}
-      <Modal show={editPersonalModalOpen} onHide={() => setEditPersonalModalOpen(false)} size="lg" centered>
-        <Modal.Header closeButton>
-          <Modal.Title style={{ fontSize: "1.05rem", fontWeight: 700 }}>Edit Personal Details & Contacts</Modal.Title>
-        </Modal.Header>
-        <Form onSubmit={handleSavePersonal}>
-          <Modal.Body className="p-4">
+      {/* EDIT PERSONAL DETAILS OFFCANVAS (Fitting right-side drawer instead of modal) */}
+      <Offcanvas
+        show={editPersonalModalOpen}
+        onHide={() => setEditPersonalModalOpen(false)}
+        placement="end"
+        style={{ width: "520px", maxWidth: "95vw" }}
+      >
+        <Offcanvas.Header closeButton className="border-bottom">
+          <Offcanvas.Title style={{ fontSize: "1.05rem", fontWeight: 700 }}>
+            Edit Personal Details &amp; Contacts
+          </Offcanvas.Title>
+        </Offcanvas.Header>
+        <Offcanvas.Body>
+          <Form onSubmit={handleSavePersonal}>
             <div className="row g-3">
-              <div className="col-md-6">
+              <div className="col-6">
                 <Form.Label className="small fw-semibold text-slate-700">Preferred Name</Form.Label>
                 <Form.Control
+                  size="sm"
                   type="text"
                   value={personalForm.preferred_name}
                   onChange={(e) => setPersonalForm({ ...personalForm, preferred_name: e.target.value })}
                 />
               </div>
-              <div className="col-md-6">
+              <div className="col-6">
                 <Form.Label className="small fw-semibold text-slate-700">Legal Name</Form.Label>
                 <Form.Control
+                  size="sm"
                   type="text"
                   value={personalForm.legal_name}
                   onChange={(e) => setPersonalForm({ ...personalForm, legal_name: e.target.value })}
                 />
               </div>
-              <div className="col-md-4">
+              <div className="col-4">
                 <Form.Label className="small fw-semibold text-slate-700">Pronouns</Form.Label>
                 <Form.Control
+                  size="sm"
                   type="text"
+                  placeholder="Optional"
                   value={personalForm.pronouns}
                   onChange={(e) => setPersonalForm({ ...personalForm, pronouns: e.target.value })}
                 />
               </div>
-              <div className="col-md-4">
-                <Form.Label className="small fw-semibold text-slate-700">SSN (Last 4 Digits)</Form.Label>
+              <div className="col-4">
+                <Form.Label className="small fw-semibold text-slate-700">SSN Last 4 (Opt.)</Form.Label>
                 <Form.Control
+                  size="sm"
                   type="text"
                   maxLength={4}
+                  placeholder="Optional"
                   value={personalForm.ssn_last4}
-                  onChange={(e) => setPersonalForm({ ...personalForm, ssn_last4: e.target.value })}
+                  onChange={(e) => setPersonalForm({ ...personalForm, ssn_last4: e.target.value.replace(/\D/g, "").slice(0, 4) })}
                 />
               </div>
-              <div className="col-md-4">
+              <div className="col-4">
                 <Form.Label className="small fw-semibold text-slate-700">Birthday</Form.Label>
                 <Form.Control
-                  type="text"
+                  size="sm"
+                  type="date"
                   value={personalForm.birthday}
                   onChange={(e) => setPersonalForm({ ...personalForm, birthday: e.target.value })}
                 />
               </div>
-              <div className="col-md-6">
+              <div className="col-6">
+                <Form.Label className="small fw-semibold text-slate-700">Work Email</Form.Label>
+                <Form.Control
+                  size="sm"
+                  type="email"
+                  placeholder="name@ela-academy.org"
+                  value={personalForm.work_email}
+                  onChange={(e) => setPersonalForm({ ...personalForm, work_email: e.target.value })}
+                />
+              </div>
+              <div className="col-6">
                 <Form.Label className="small fw-semibold text-slate-700">Personal Email</Form.Label>
                 <Form.Control
+                  size="sm"
                   type="email"
+                  placeholder="personal@email.com"
                   value={personalForm.personal_email}
                   onChange={(e) => setPersonalForm({ ...personalForm, personal_email: e.target.value })}
                 />
               </div>
-              <div className="col-md-6">
+              <div className="col-12">
                 <Form.Label className="small fw-semibold text-slate-700">Phone</Form.Label>
                 <Form.Control
-                  type="text"
+                  size="sm"
+                  type="tel"
+                  placeholder="+1 (555) 000-0000"
                   value={personalForm.phone}
                   onChange={(e) => setPersonalForm({ ...personalForm, phone: e.target.value })}
                 />
               </div>
-              <div className="col-12"><hr className="my-2" /><div className="fw-bold small text-slate-900">Home Address</div></div>
-              <div className="col-md-12">
+              <div className="col-12"><hr className="my-1" /><div className="fw-bold small text-slate-900">Home Address</div></div>
+              <div className="col-12">
                 <Form.Label className="small fw-semibold text-slate-700">Street</Form.Label>
                 <Form.Control
+                  size="sm"
                   type="text"
                   value={personalForm.street}
                   onChange={(e) => setPersonalForm({ ...personalForm, street: e.target.value })}
                 />
               </div>
-              <div className="col-md-4">
+              <div className="col-5">
                 <Form.Label className="small fw-semibold text-slate-700">City</Form.Label>
                 <Form.Control
+                  size="sm"
                   type="text"
                   value={personalForm.city}
                   onChange={(e) => setPersonalForm({ ...personalForm, city: e.target.value })}
                 />
               </div>
-              <div className="col-md-4">
+              <div className="col-3">
                 <Form.Label className="small fw-semibold text-slate-700">State</Form.Label>
                 <Form.Control
+                  size="sm"
                   type="text"
                   value={personalForm.state}
                   onChange={(e) => setPersonalForm({ ...personalForm, state: e.target.value })}
                 />
               </div>
-              <div className="col-md-4">
+              <div className="col-4">
                 <Form.Label className="small fw-semibold text-slate-700">ZIP</Form.Label>
                 <Form.Control
+                  size="sm"
                   type="text"
                   value={personalForm.zip}
                   onChange={(e) => setPersonalForm({ ...personalForm, zip: e.target.value })}
                 />
               </div>
+              <div className="col-12"><hr className="my-1" /><div className="fw-bold small text-slate-900">Emergency Contact</div></div>
+              <div className="col-6">
+                <Form.Label className="small fw-semibold text-slate-700">Full Name</Form.Label>
+                <Form.Control
+                  size="sm"
+                  type="text"
+                  value={personalForm.emg_name}
+                  onChange={(e) => setPersonalForm({ ...personalForm, emg_name: e.target.value })}
+                />
+              </div>
+              <div className="col-6">
+                <Form.Label className="small fw-semibold text-slate-700">Relationship</Form.Label>
+                <Form.Control
+                  size="sm"
+                  type="text"
+                  value={personalForm.emg_relationship}
+                  onChange={(e) => setPersonalForm({ ...personalForm, emg_relationship: e.target.value })}
+                />
+              </div>
+              <div className="col-6">
+                <Form.Label className="small fw-semibold text-slate-700">Phone</Form.Label>
+                <Form.Control
+                  size="sm"
+                  type="tel"
+                  value={personalForm.emg_phone}
+                  onChange={(e) => setPersonalForm({ ...personalForm, emg_phone: e.target.value })}
+                />
+              </div>
+              <div className="col-6">
+                <Form.Label className="small fw-semibold text-slate-700">Email</Form.Label>
+                <Form.Control
+                  size="sm"
+                  type="email"
+                  value={personalForm.emg_email}
+                  onChange={(e) => setPersonalForm({ ...personalForm, emg_email: e.target.value })}
+                />
+              </div>
             </div>
-          </Modal.Body>
-          <Modal.Footer>
-            <Button variant="light" size="sm" onClick={() => setEditPersonalModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" size="sm" type="submit" style={{ backgroundColor: "#2563eb", borderColor: "#2563eb" }}>
-              Save Personal Information
-            </Button>
-          </Modal.Footer>
-        </Form>
-      </Modal>
+            <div className="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+              <Button variant="light" size="sm" onClick={() => setEditPersonalModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="primary" size="sm" type="submit" style={{ backgroundColor: "#2563eb", borderColor: "#2563eb" }}>
+                Save Personal Information
+              </Button>
+            </div>
+          </Form>
+        </Offcanvas.Body>
+      </Offcanvas>
     </div>
   );
 };
