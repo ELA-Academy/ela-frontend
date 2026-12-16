@@ -49,7 +49,9 @@ const StripeCardPayForm = ({
 
         // If Stripe requires 3D Secure / Customer Action
         if (res.data.client_secret) {
-          const confirmResult = await stripe.confirmCardPayment(res.data.client_secret);
+          const confirmResult = await stripe.confirmCardPayment(res.data.client_secret, {
+            return_url: window.location.href,
+          });
           if (confirmResult.error) {
             setErrorMessage(confirmResult.error.message || "Payment authentication failed.");
             setSubmitting(false);

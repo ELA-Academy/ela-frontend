@@ -72,6 +72,7 @@ const StripeCardForm = ({
             name: cardholderName.trim(),
           },
         },
+        return_url: window.location.href,
       });
 
       if (confirmResult.error) {
