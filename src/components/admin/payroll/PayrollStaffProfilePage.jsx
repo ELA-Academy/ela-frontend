@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 import { Modal, Offcanvas, Button, Form, Table } from "react-bootstrap";
 import { getStaffById, updateStaff, updateStaffCompensation, getAllStaff } from "../../../services/staffService";
-import { getStaffDocumentsForAdmin, remindDocumentAssignment, remindAllStaffDocuments, getAdminStaffPayments } from "../../../services/payrollService";
+import { getStaffDocumentsForAdmin, remindDocumentAssignment, remindAllStaffDocuments, getAdminStaffPayments, adminUpdateStaffBankAccount } from "../../../services/payrollService";
 import "../../../styles/GustoTheme.css";
 
 const PayrollStaffProfilePage = () => {
@@ -53,6 +53,23 @@ const PayrollStaffProfilePage = () => {
   const [compHistoryModalOpen, setCompHistoryModalOpen] = useState(false);
   const [bankOptionsModalOpen, setBankOptionsModalOpen] = useState(false);
   const [addPaymentMethodModalOpen, setAddPaymentMethodModalOpen] = useState(false);
+  const [bankForm, setBankForm] = useState({
+    payment_method: "Direct deposit",
+    account_holder_name: "",
+    bank_account_type: "Checking",
+    bank_name: "",
+    bank_routing: "",
+    account_number: "",
+    birthday: "",
+    ssn_last4: "",
+    phone: "",
+    street: "",
+    city: "",
+    state: "",
+    zip: ""
+  });
+  const [bankSaving, setBankSaving] = useState(false);
+  const [bankError, setBankError] = useState("");
   const [allPaymentsModalOpen, setAllPaymentsModalOpen] = useState(false);
   const [createJobTitleModalOpen, setCreateJobTitleModalOpen] = useState(false);
   const [newCustomJobTitle, setNewCustomJobTitle] = useState("");
@@ -189,6 +206,21 @@ const PayrollStaffProfilePage = () => {
         emg_relationship: emg.relationship || "",
         emg_phone: emg.phone || "",
         emg_email: emg.email || ""
+      });
+      setBankForm({
+        payment_method: data.payment_method === "Stripe Direct Deposit" ? "Direct deposit" : (data.payment_method || "Direct deposit"),
+        account_holder_name: data.bank_account_holder_name || data.legal_name || data.name || "",
+        bank_account_type: data.bank_account_type || "Checking",
+        bank_name: data.bank_name || "",
+        bank_routing: data.bank_routing || "",
+        account_number: "",
+        birthday: data.birthday || "",
+        ssn_last4: data.ssn_last4 || "",
+        phone: data.phone || "",
+        street: addr.street || "",
+        city: addr.city || "",
+        state: addr.state || "",
+        zip: addr.zip || ""
       });
     } catch (err) {
       console.error("Failed to load staff profile:", err);
@@ -657,11 +689,26 @@ const PayrollStaffProfilePage = () => {
                   </div>
                 </div>
 
-                <div style={{ marginBottom: "1.25rem" }}>
-                  <div style={{ fontSize: "0.85rem", color: "#6b7280" }}>Payment method</div>
-                  <div style={{ fontSize: "0.95rem", color: "#111827", fontWeight: 500, marginTop: "0.25rem" }}>
-                    Direct deposit
+                <div style={{ marginBottom: "1.25rem", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
+                  <div>
+                    <div style={{ fontSize: "0.85rem", color: "#6b7280" }}>Payment method</div>
+                    <div style={{ fontSize: "0.95rem", color: "#111827", fontWeight: 600, marginTop: "0.25rem" }}>
+                      {staff.payment_method === "Stripe Direct Deposit" ? "Direct deposit" : (staff.payment_method || "Direct deposit")}
+                    </div>
                   </div>
+                  {staff.direct_deposit_ready || (staff.stripe_connect_account_id && staff.bank_account_last4) ? (
+                    <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#15803d", backgroundColor: "#dcfce7", padding: "0.22rem 0.65rem", borderRadius: "9999px" }}>
+                      ● Direct Deposit Ready
+                    </span>
+                  ) : (staff.payment_method || "").toLowerCase() === "check" ? (
+                    <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#92400e", backgroundColor: "#fef3c7", padding: "0.22rem 0.65rem", borderRadius: "9999px" }}>
+                      Check / 3rd-Party Payout
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#64748b", backgroundColor: "#f1f5f9", padding: "0.22rem 0.65rem", borderRadius: "9999px" }}>
+                      Bank Account Not Linked
+                    </span>
+                  )}
                 </div>
 
                 <div style={{ borderTop: "1px solid #f3f4f6", paddingTop: "1rem", marginBottom: "1rem" }}>
@@ -669,16 +716,20 @@ const PayrollStaffProfilePage = () => {
                     <div>
                       <div style={{ fontSize: "0.85rem", color: "#6b7280" }}>Bank account</div>
                       <div style={{ fontSize: "0.95rem", color: "#111827", fontWeight: 500, marginTop: "0.25rem" }}>
-                        Bank Account #1 (Checking)
+                        {staff.bank_name || "Bank Account"} ({staff.bank_account_type || "Checking"})
                       </div>
                       <div style={{ fontSize: "0.85rem", color: "#6b7280", marginTop: "0.15rem" }}>
                         {staff.bank_account_last4 ? `•••• ${staff.bank_account_last4}` : "Not set"}
+                        {staff.bank_routing ? ` • Routing •••••${String(staff.bank_routing).slice(-4)}` : ""}
                       </div>
                     </div>
                     <button
                       type="button"
                       style={{ background: "none", border: "none", cursor: "pointer", color: "#9ca3af" }}
-                      onClick={() => setBankOptionsModalOpen(true)}
+                      onClick={() => {
+                        setBankError("");
+                        setAddPaymentMethodModalOpen(true);
+                      }}
                     >
                       <MoreVertical className="w-5 h-5" />
                     </button>
@@ -700,9 +751,12 @@ const PayrollStaffProfilePage = () => {
                     cursor: "pointer",
                     padding: 0
                   }}
-                  onClick={() => setAddPaymentMethodModalOpen(true)}
+                  onClick={() => {
+                    setBankError("");
+                    setAddPaymentMethodModalOpen(true);
+                  }}
                 >
-                  <Plus className="w-4 h-4" /> Add payment method
+                  <Plus className="w-4 h-4" /> {staff.bank_account_last4 ? "Update bank account" : "Add bank account"}
                 </button>
               </div>
 
@@ -1762,38 +1816,232 @@ const PayrollStaffProfilePage = () => {
         </Modal.Body>
       </Modal>
 
-      {/* ADD PAYMENT METHOD MODAL (Replaces window.alert) */}
-      <Modal show={addPaymentMethodModalOpen} onHide={() => setAddPaymentMethodModalOpen(false)} centered>
-        <Modal.Header closeButton>
-          <Modal.Title style={{ fontSize: "1rem", fontWeight: 700 }}>Add Payment Method</Modal.Title>
-        </Modal.Header>
-        <Modal.Body className="p-4">
-          <Form.Group className="mb-3">
-            <Form.Label className="small fw-semibold text-slate-700">Method Type</Form.Label>
-            <Form.Select size="sm">
-              <option>Direct Deposit (Checking)</option>
-              <option>Direct Deposit (Savings)</option>
-              <option>Stripe Connect Express Account</option>
-            </Form.Select>
-          </Form.Group>
-          <Form.Group className="mb-3">
-            <Form.Label className="small fw-semibold text-slate-700">Routing Number</Form.Label>
-            <Form.Control type="text" placeholder="9 digits" size="sm" />
-          </Form.Group>
-          <Form.Group>
-            <Form.Label className="small fw-semibold text-slate-700">Account Number</Form.Label>
-            <Form.Control type="text" placeholder="Account Number" size="sm" />
-          </Form.Group>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button variant="light" size="sm" onClick={() => setAddPaymentMethodModalOpen(false)}>
-            Cancel
-          </Button>
-          <Button variant="primary" size="sm" onClick={() => { setAddPaymentMethodModalOpen(false); showToast("Payment method registered."); }} style={{ backgroundColor: "#2563eb", borderColor: "#2563eb" }}>
-            Save Account
-          </Button>
-        </Modal.Footer>
-      </Modal>
+      {/* ADD / UPDATE DIRECT DEPOSIT OFFCANVAS (Real API integration) */}
+      <Offcanvas
+        show={addPaymentMethodModalOpen}
+        onHide={() => setAddPaymentMethodModalOpen(false)}
+        placement="end"
+        style={{ width: "480px", maxWidth: "95vw" }}
+      >
+        <Offcanvas.Header closeButton className="border-bottom">
+          <Offcanvas.Title style={{ fontSize: "1.05rem", fontWeight: 700 }}>
+            {staff.bank_account_last4 ? "Update Payout Bank Account" : "Add Direct Deposit Bank Account"} — {staffName}
+          </Offcanvas.Title>
+        </Offcanvas.Header>
+        <Offcanvas.Body>
+          <Form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBankError("");
+              setBankSaving(true);
+              try {
+                const updated = await adminUpdateStaffBankAccount(staffId, {
+                  payment_method: bankForm.payment_method,
+                  account_holder_name: bankForm.account_holder_name,
+                  bank_account_type: bankForm.bank_account_type,
+                  bank_name: bankForm.bank_name,
+                  bank_routing: bankForm.bank_routing,
+                  account_number: bankForm.account_number,
+                  birthday: bankForm.birthday,
+                  ssn_last4: bankForm.ssn_last4,
+                  phone: bankForm.phone,
+                  address: {
+                    street: bankForm.street,
+                    city: bankForm.city,
+                    state: bankForm.state,
+                    zip: bankForm.zip,
+                    country: staff.country || "United States of America"
+                  }
+                });
+                setStaff(updated);
+                setBankForm((prev) => ({ ...prev, account_number: "" }));
+                setAddPaymentMethodModalOpen(false);
+                showToast(
+                  bankForm.payment_method === "Direct deposit"
+                    ? `Direct deposit linked (${updated.bank_name || "Bank"} •••• ${updated.bank_account_last4}).`
+                    : "Payment method updated."
+                );
+              } catch (err) {
+                setBankError(err.response?.data?.error || "Could not verify bank account.");
+              } finally {
+                setBankSaving(false);
+              }
+            }}
+          >
+            {bankError && (
+              <div style={{ backgroundColor: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", padding: "0.65rem 0.85rem", borderRadius: "8px", fontSize: "0.82rem", marginBottom: "1rem" }}>
+                {bankError}
+              </div>
+            )}
+
+            <Form.Group className="mb-3">
+              <Form.Label className="small fw-semibold text-slate-700">Payment Method</Form.Label>
+              <Form.Select
+                size="sm"
+                value={bankForm.payment_method}
+                onChange={(e) => setBankForm({ ...bankForm, payment_method: e.target.value })}
+              >
+                <option value="Direct deposit">Direct deposit (US Bank Account)</option>
+                <option value="Check">Check (3rd-Party / Non-US)</option>
+              </Form.Select>
+            </Form.Group>
+
+            {bankForm.payment_method === "Direct deposit" && (
+              <>
+                <div className="row g-2 mb-2">
+                  <div className="col-8">
+                    <Form.Label className="small fw-semibold text-slate-700">Account Holder Legal Name *</Form.Label>
+                    <Form.Control
+                      size="sm"
+                      type="text"
+                      value={bankForm.account_holder_name}
+                      onChange={(e) => setBankForm({ ...bankForm, account_holder_name: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div className="col-4">
+                    <Form.Label className="small fw-semibold text-slate-700">Type *</Form.Label>
+                    <Form.Select
+                      size="sm"
+                      value={bankForm.bank_account_type}
+                      onChange={(e) => setBankForm({ ...bankForm, bank_account_type: e.target.value })}
+                    >
+                      <option value="Checking">Checking</option>
+                      <option value="Savings">Savings</option>
+                    </Form.Select>
+                  </div>
+                </div>
+
+                <div className="row g-2 mb-2">
+                  <div className="col-6">
+                    <Form.Label className="small fw-semibold text-slate-700">9-Digit Routing # *</Form.Label>
+                    <Form.Control
+                      size="sm"
+                      type="text"
+                      maxLength={9}
+                      placeholder="110000000"
+                      value={bankForm.bank_routing}
+                      onChange={(e) => setBankForm({ ...bankForm, bank_routing: e.target.value.replace(/\D/g, "").slice(0, 9) })}
+                      required
+                    />
+                  </div>
+                  <div className="col-6">
+                    <Form.Label className="small fw-semibold text-slate-700">Account Number *</Form.Label>
+                    <Form.Control
+                      size="sm"
+                      type="password"
+                      autoComplete="off"
+                      placeholder={staff.bank_account_last4 ? `Ending in ${staff.bank_account_last4}` : "Account number"}
+                      value={bankForm.account_number}
+                      onChange={(e) => setBankForm({ ...bankForm, account_number: e.target.value.replace(/\D/g, "") })}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <Form.Group className="mb-3">
+                  <Form.Label className="small fw-semibold text-slate-700">Bank Name (Optional)</Form.Label>
+                  <Form.Control
+                    size="sm"
+                    type="text"
+                    placeholder="Auto-detected from routing number"
+                    value={bankForm.bank_name}
+                    onChange={(e) => setBankForm({ ...bankForm, bank_name: e.target.value })}
+                  />
+                </Form.Group>
+
+                <div style={{ backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "0.85rem", marginBottom: "1rem" }}>
+                  <div className="small fw-bold text-slate-700 mb-2">US Recipient Verification</div>
+                  <div className="row g-2">
+                    <div className="col-5">
+                      <Form.Label className="small fw-semibold mb-1">DOB *</Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="date"
+                        value={bankForm.birthday}
+                        onChange={(e) => setBankForm({ ...bankForm, birthday: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div className="col-3">
+                      <Form.Label className="small fw-semibold mb-1">SSN Last 4 *</Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="text"
+                        maxLength={4}
+                        value={bankForm.ssn_last4}
+                        onChange={(e) => setBankForm({ ...bankForm, ssn_last4: e.target.value.replace(/\D/g, "").slice(0, 4) })}
+                        required
+                      />
+                    </div>
+                    <div className="col-4">
+                      <Form.Label className="small fw-semibold mb-1">Phone *</Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="tel"
+                        value={bankForm.phone}
+                        onChange={(e) => setBankForm({ ...bankForm, phone: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div className="col-12">
+                      <Form.Label className="small fw-semibold mb-1">Street Address *</Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="text"
+                        value={bankForm.street}
+                        onChange={(e) => setBankForm({ ...bankForm, street: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div className="col-5">
+                      <Form.Label className="small fw-semibold mb-1">City *</Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="text"
+                        value={bankForm.city}
+                        onChange={(e) => setBankForm({ ...bankForm, city: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div className="col-3">
+                      <Form.Label className="small fw-semibold mb-1">State *</Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="text"
+                        maxLength={2}
+                        placeholder="TX"
+                        value={bankForm.state}
+                        onChange={(e) => setBankForm({ ...bankForm, state: e.target.value.toUpperCase() })}
+                        required
+                      />
+                    </div>
+                    <div className="col-4">
+                      <Form.Label className="small fw-semibold mb-1">ZIP *</Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="text"
+                        value={bankForm.zip}
+                        onChange={(e) => setBankForm({ ...bankForm, zip: e.target.value })}
+                        required
+                      />
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            <div className="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+              <Button variant="light" size="sm" onClick={() => setAddPaymentMethodModalOpen(false)} disabled={bankSaving}>
+                Cancel
+              </Button>
+              <Button variant="primary" size="sm" type="submit" disabled={bankSaving} style={{ backgroundColor: "#2563eb", borderColor: "#2563eb", fontWeight: 600 }}>
+                {bankSaving ? "Verifying..." : "Save Bank Account"}
+              </Button>
+            </div>
+          </Form>
+        </Offcanvas.Body>
+      </Offcanvas>
 
       {/* ALL PAYMENTS MODAL (Replaces window.alert) */}
       <Modal show={allPaymentsModalOpen} onHide={() => setAllPaymentsModalOpen(false)} size="lg" centered>

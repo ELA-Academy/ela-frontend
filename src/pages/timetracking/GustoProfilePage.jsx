@@ -6,10 +6,10 @@ import {
   Eye,
   EyeOff,
   Pencil,
-  ExternalLink,
   AlertCircle,
   Landmark,
-  Lock
+  Lock,
+  Plus
 } from "lucide-react";
 import { Offcanvas, Form, Button } from "react-bootstrap";
 import { useAuth } from "../../context/AuthContext";
@@ -19,7 +19,6 @@ import {
   updateMyPersonalDetails
 } from "../../services/profileService";
 import {
-  startMyStripeConnectOnboarding,
   getMyStripeConnectStatus
 } from "../../services/payrollService";
 import "../../styles/GustoTheme.css";
@@ -62,12 +61,23 @@ const GustoProfilePage = () => {
     emg_email: ""
   });
 
-  // Bank / Payment Method Form State
+  // Bank / Direct Deposit Form State (100% in-app — zero Stripe account signup required)
   const [paymentMethod, setPaymentMethod] = useState("Direct deposit");
+  const [accountHolderName, setAccountHolderName] = useState("");
   const [bankName, setBankName] = useState("");
   const [accountType, setAccountType] = useState("Checking");
   const [routingNumber, setRoutingNumber] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
+  const [confirmAccountNumber, setConfirmAccountNumber] = useState("");
+  const [bankDob, setBankDob] = useState("");
+  const [bankSsnLast4, setBankSsnLast4] = useState("");
+  const [bankPhone, setBankPhone] = useState("");
+  const [bankStreet, setBankStreet] = useState("");
+  const [bankCity, setBankCity] = useState("");
+  const [bankState, setBankState] = useState("");
+  const [bankZip, setBankZip] = useState("");
+  const [achAuthorized, setAchAuthorized] = useState(true);
+  const [bankError, setBankError] = useState("");
 
   const showNotice = (text, type = "success") => {
     setBanner({ type, text });
@@ -104,11 +114,25 @@ const GustoProfilePage = () => {
       emg_phone: emg.phone || "",
       emg_email: emg.email || ""
     });
-    setPaymentMethod(data?.payment_method || "Direct deposit");
+    const normalizedMethod =
+      data?.payment_method === "Stripe Direct Deposit"
+        ? "Direct deposit"
+        : (data?.payment_method || "Direct deposit");
+    setPaymentMethod(normalizedMethod);
+    setAccountHolderName(data?.bank_account_holder_name || data?.legal_name || data?.name || "");
     setBankName(data?.bank_name || "");
     setAccountType(data?.bank_account_type || "Checking");
     setRoutingNumber(data?.bank_routing || "");
     setAccountNumber("");
+    setConfirmAccountNumber("");
+    setBankDob(data?.birthday || "");
+    setBankSsnLast4(data?.ssn_last4 || "");
+    setBankPhone(data?.phone || "");
+    setBankStreet(addr.street || "");
+    setBankCity(addr.city || "");
+    setBankState(addr.state || "");
+    setBankZip(addr.zip || "");
+    setBankError("");
   };
 
   const fetchProfile = async () => {
@@ -168,41 +192,74 @@ const GustoProfilePage = () => {
     }
   };
 
+  const isUsWorker = (() => {
+    const c = (profile?.country || "United States of America").toLowerCase();
+    return c.includes("united states") || c === "us" || c === "usa";
+  })();
+
+  const isDirectDepositReady = Boolean(
+    profile?.direct_deposit_ready ||
+    stripeStatus?.payouts_enabled ||
+    (profile?.stripe_connect_account_id && profile?.bank_account_last4)
+  );
+
   const handleSaveBank = async (e) => {
     e.preventDefault();
+    setBankError("");
+
+    if (paymentMethod === "Direct deposit" && isUsWorker) {
+      if (!routingNumber || routingNumber.length !== 9) {
+        setBankError("Please enter a valid 9-digit US bank routing number.");
+        return;
+      }
+      if (!accountNumber) {
+        setBankError("Please enter your bank account number to link direct deposit.");
+        return;
+      }
+      if (accountNumber !== confirmAccountNumber) {
+        setBankError("Account numbers do not match. Please double-check both fields.");
+        return;
+      }
+      if (!achAuthorized) {
+        setBankError("Please confirm direct deposit authorization to continue.");
+        return;
+      }
+    }
+
     try {
       setSaving(true);
-      const last4 = accountNumber ? accountNumber.slice(-4) : (profile?.bank_account_last4 || "");
       const res = await updatePaymentMethod({
         payment_method: paymentMethod,
+        account_holder_name: accountHolderName,
         bank_name: bankName,
         bank_account_type: accountType,
         bank_routing: routingNumber,
-        bank_account_last4: last4
+        account_number: accountNumber,
+        birthday: bankDob,
+        ssn_last4: bankSsnLast4,
+        phone: bankPhone,
+        address: {
+          street: bankStreet,
+          city: bankCity,
+          state: bankState,
+          zip: bankZip,
+          country: profile?.country || "United States of America"
+        }
       });
       setProfile(res);
       syncFormFromProfile(res);
+      fetchStripeStatus();
       setBankDrawerOpen(false);
-      showNotice("Your payout payment method has been updated.");
+      showNotice(
+        paymentMethod === "Direct deposit" && isUsWorker
+          ? `Direct deposit bank account (${res.bank_name || "Bank"} •••• ${res.bank_account_last4}) verified and ready for payroll.`
+          : "Your payout preference has been updated."
+      );
     } catch (err) {
-      showNotice(err.response?.data?.error || "Failed to update payment method.", "error");
+      const msg = err.response?.data?.error || "Failed to link bank account. Please check your details.";
+      setBankError(msg);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleStripeConnect = async () => {
-    try {
-      setStripeLoading(true);
-      const res = await startMyStripeConnectOnboarding();
-      if (res?.url) {
-        window.location.href = res.url;
-      }
-    } catch (err) {
-      const msg = err.response?.data?.error || "Unable to launch Stripe payout setup right now.";
-      showNotice(msg, "error");
-    } finally {
-      setStripeLoading(false);
     }
   };
 
@@ -484,72 +541,88 @@ const GustoProfilePage = () => {
             </div>
           )}
 
-          {/* TAB: PAY (Payout method editable via Stripe Connect or Bank details; Compensation is Admin-only!) */}
+          {/* TAB: PAY (Direct Bank Deposit — zero Stripe account signup required; Compensation is Admin-only!) */}
           {activeSubTab === "pay" && (
             <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-              {/* Stripe Payout Setup Card */}
               <div className="gusto-profile-card">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap" }}>
                   <div>
                     <h2 className="gusto-profile-card-title" style={{ margin: "0 0 0.35rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                      <Landmark className="w-5 h-5 text-blue-600" /> Payout Method (How You Get Paid)
+                      <Landmark className="w-5 h-5" style={{ color: "var(--gusto-primary, #673de6)" }} />
+                      <span>Payment &amp; Direct Deposit</span>
                     </h2>
-                    <p style={{ fontSize: "0.85rem", color: "#6b7280", margin: 0 }}>
-                      Connect your bank account via Stripe so Accounting can send your payouts directly, or enter your bank/payment details below.
+                    <p style={{ fontSize: "0.86rem", color: "#6b7280", margin: 0, maxWidth: "560px" }}>
+                      {isUsWorker
+                        ? "Add your US bank account below. Once Accounting approves your working hours on payday, your pay is deposited directly into your bank account—no external account signup needed."
+                        : "Your working hours sync automatically to payroll and Accounting disburses your pay via your designated international payout method."}
                     </p>
                   </div>
                   <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
                     <Button
                       variant="primary"
                       size="sm"
-                      disabled={stripeLoading}
-                      onClick={handleStripeConnect}
-                      style={{ backgroundColor: "#635bff", borderColor: "#635bff", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "0.35rem" }}
+                      onClick={() => {
+                        setBankError("");
+                        setBankDrawerOpen(true);
+                      }}
+                      style={{
+                        backgroundColor: "var(--gusto-primary, #673de6)",
+                        borderColor: "var(--gusto-primary, #673de6)",
+                        fontWeight: 600,
+                        padding: "0.45rem 0.95rem",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.35rem"
+                      }}
                     >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      {stripeLoading
-                        ? "Connecting..."
-                        : stripeStatus.payouts_enabled
-                        ? "Manage Stripe Payouts"
-                        : "Connect Payouts with Stripe"}
-                    </Button>
-                    <Button variant="outline-secondary" size="sm" onClick={() => setBankDrawerOpen(true)}>
-                      <Pencil className="w-3.5 h-3.5 me-1 inline" /> Edit Bank Details
+                      {profile?.bank_account_last4 ? (
+                        <>
+                          <Pencil className="w-3.5 h-3.5" /> Update Bank Account
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-4 h-4" /> Add Bank Account
+                        </>
+                      )}
                     </Button>
                   </div>
                 </div>
 
-                <div style={{ marginTop: "1.25rem", padding: "1rem", borderRadius: "8px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
-                    <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>
-                      Stripe Connect Status
+                <div style={{ marginTop: "1.25rem", padding: "1.1rem 1.25rem", borderRadius: "10px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
+                    <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                      Direct Deposit Status
                     </span>
-                    {stripeStatus.payouts_enabled ? (
-                      <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#15803d", backgroundColor: "#dcfce7", padding: "0.2rem 0.6rem", borderRadius: "9999px" }}>
-                        <ShieldCheck className="w-3.5 h-3.5 inline me-1" /> Active &amp; Ready for Payouts
+                    {!isUsWorker || (profile?.payment_method || "").toLowerCase() === "check" ? (
+                      <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#1d4ed8", backgroundColor: "#dbeafe", padding: "0.22rem 0.65rem", borderRadius: "9999px" }}>
+                        Managed via Accounting (Check / International)
                       </span>
-                    ) : stripeStatus.connected ? (
-                      <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#b45309", backgroundColor: "#fef3c7", padding: "0.2rem 0.6rem", borderRadius: "9999px" }}>
-                        Onboarding Incomplete
+                    ) : isDirectDepositReady ? (
+                      <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#15803d", backgroundColor: "#dcfce7", padding: "0.22rem 0.65rem", borderRadius: "9999px" }}>
+                        <ShieldCheck className="w-3.5 h-3.5 inline me-1" /> Direct Deposit Active &amp; Ready
                       </span>
                     ) : (
-                      <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#64748b", backgroundColor: "#e2e8f0", padding: "0.2rem 0.6rem", borderRadius: "9999px" }}>
-                        Not connected yet
+                      <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#b45309", backgroundColor: "#fef3c7", padding: "0.22rem 0.65rem", borderRadius: "9999px" }}>
+                        Bank Account Needed for Direct Deposit
                       </span>
                     )}
                   </div>
 
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.75rem", marginTop: "0.75rem", fontSize: "0.875rem" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.85rem", fontSize: "0.875rem" }}>
                     <div>
                       <div style={{ fontSize: "0.75rem", color: "#64748b" }}>Payment Method</div>
-                      <div style={{ fontWeight: 600, color: "#111827" }}>{profile?.payment_method || "Not set"}</div>
+                      <div style={{ fontWeight: 600, color: "#111827" }}>
+                        {profile?.payment_method === "Stripe Direct Deposit"
+                          ? "Direct deposit"
+                          : (profile?.payment_method || (isUsWorker ? "Direct deposit" : "Check"))}
+                      </div>
                     </div>
                     <div>
                       <div style={{ fontSize: "0.75rem", color: "#64748b" }}>Bank Name</div>
                       <div style={{ fontWeight: 600, color: "#111827" }}>{profile?.bank_name || notProvided}</div>
                     </div>
                     <div>
-                      <div style={{ fontSize: "0.75rem", color: "#64748b" }}>Account</div>
+                      <div style={{ fontSize: "0.75rem", color: "#64748b" }}>Bank Account</div>
                       <div style={{ fontWeight: 600, color: "#111827" }}>
                         {profile?.bank_account_last4
                           ? `${profile.bank_account_type || "Checking"} •••• ${profile.bank_account_last4}`
@@ -558,7 +631,9 @@ const GustoProfilePage = () => {
                     </div>
                     <div>
                       <div style={{ fontSize: "0.75rem", color: "#64748b" }}>Routing Number</div>
-                      <div style={{ fontWeight: 600, color: "#111827" }}>{profile?.bank_routing || notProvided}</div>
+                      <div style={{ fontWeight: 600, color: "#111827" }}>
+                        {profile?.bank_routing ? `•••••${String(profile.bank_routing).slice(-4)}` : notProvided}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -801,73 +876,222 @@ const GustoProfilePage = () => {
         </Offcanvas.Body>
       </Offcanvas>
 
-      {/* RIGHT OFFCANVAS: EDIT PAYMENT / BANK METHOD */}
+      {/* RIGHT OFFCANVAS: ADD / UPDATE DIRECT DEPOSIT BANK ACCOUNT */}
       <Offcanvas
         show={bankDrawerOpen}
         onHide={() => setBankDrawerOpen(false)}
         placement="end"
-        style={{ width: "440px", maxWidth: "95vw" }}
+        style={{ width: "500px", maxWidth: "95vw" }}
       >
         <Offcanvas.Header closeButton className="border-bottom">
-          <Offcanvas.Title style={{ fontSize: "1.05rem", fontWeight: 700 }}>
-            Update Payout Payment Method
+          <Offcanvas.Title style={{ fontSize: "1.08rem", fontWeight: 700 }}>
+            {profile?.bank_account_last4 ? "Update Direct Deposit Bank Account" : "Set Up Direct Deposit"}
           </Offcanvas.Title>
         </Offcanvas.Header>
         <Offcanvas.Body>
           <Form onSubmit={handleSaveBank}>
+            {bankError && (
+              <div style={{ backgroundColor: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", padding: "0.65rem 0.85rem", borderRadius: "8px", fontSize: "0.83rem", marginBottom: "1rem", display: "flex", alignItems: "flex-start", gap: "0.5rem" }}>
+                <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                <span>{bankError}</span>
+              </div>
+            )}
+
             <Form.Group className="mb-3">
               <Form.Label className="small fw-semibold">Payment Method</Form.Label>
               <Form.Select size="sm" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
-                <option value="Direct deposit">Direct deposit</option>
-                <option value="Stripe Direct Deposit">Stripe Direct Deposit</option>
-                <option value="Check">Check</option>
+                {isUsWorker && <option value="Direct deposit">Direct deposit (US Bank Account)</option>}
+                <option value="Check">Check / External Transfer</option>
               </Form.Select>
-            </Form.Group>
-            <Form.Group className="mb-3">
-              <Form.Label className="small fw-semibold">Bank Name</Form.Label>
-              <Form.Control
-                size="sm"
-                type="text"
-                placeholder="e.g. Bank of America, Chase"
-                value={bankName}
-                onChange={(e) => setBankName(e.target.value)}
-              />
-            </Form.Group>
-            <Form.Group className="mb-3">
-              <Form.Label className="small fw-semibold">Account Type</Form.Label>
-              <Form.Select size="sm" value={accountType} onChange={(e) => setAccountType(e.target.value)}>
-                <option value="Checking">Checking</option>
-                <option value="Savings">Savings</option>
-              </Form.Select>
-            </Form.Group>
-            <Form.Group className="mb-3">
-              <Form.Label className="small fw-semibold">Routing Number</Form.Label>
-              <Form.Control
-                size="sm"
-                type="text"
-                maxLength={9}
-                placeholder="9-digit routing number"
-                value={routingNumber}
-                onChange={(e) => setRoutingNumber(e.target.value.replace(/\D/g, "").slice(0, 9))}
-              />
-            </Form.Group>
-            <Form.Group className="mb-3">
-              <Form.Label className="small fw-semibold">Account Number (stored as last 4 digits)</Form.Label>
-              <Form.Control
-                size="sm"
-                type="text"
-                placeholder={profile?.bank_account_last4 ? `Currently ending in ${profile.bank_account_last4}` : "Enter account number"}
-                value={accountNumber}
-                onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, ""))}
-              />
             </Form.Group>
 
+            {paymentMethod === "Direct deposit" && isUsWorker ? (
+              <>
+                <div className="row g-2 mb-2">
+                  <div className="col-8">
+                    <Form.Label className="small fw-semibold">Account Holder Full Legal Name *</Form.Label>
+                    <Form.Control
+                      size="sm"
+                      type="text"
+                      placeholder="First and last legal name"
+                      value={accountHolderName}
+                      onChange={(e) => setAccountHolderName(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="col-4">
+                    <Form.Label className="small fw-semibold">Account Type *</Form.Label>
+                    <Form.Select size="sm" value={accountType} onChange={(e) => setAccountType(e.target.value)}>
+                      <option value="Checking">Checking</option>
+                      <option value="Savings">Savings</option>
+                    </Form.Select>
+                  </div>
+                </div>
+
+                <div className="row g-2 mb-2">
+                  <div className="col-6">
+                    <Form.Label className="small fw-semibold">Routing Number (9 digits) *</Form.Label>
+                    <Form.Control
+                      size="sm"
+                      type="text"
+                      maxLength={9}
+                      placeholder="e.g. 110000000"
+                      value={routingNumber}
+                      onChange={(e) => setRoutingNumber(e.target.value.replace(/\D/g, "").slice(0, 9))}
+                      required
+                    />
+                  </div>
+                  <div className="col-6">
+                    <Form.Label className="small fw-semibold">Bank Name (Optional)</Form.Label>
+                    <Form.Control
+                      size="sm"
+                      type="text"
+                      placeholder="Auto-detected from routing #"
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="row g-2 mb-3">
+                  <div className="col-6">
+                    <Form.Label className="small fw-semibold">Account Number *</Form.Label>
+                    <Form.Control
+                      size="sm"
+                      type="password"
+                      autoComplete="off"
+                      placeholder={profile?.bank_account_last4 ? `Ending in ${profile.bank_account_last4}` : "Enter account number"}
+                      value={accountNumber}
+                      onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, ""))}
+                      required
+                    />
+                  </div>
+                  <div className="col-6">
+                    <Form.Label className="small fw-semibold">Confirm Account Number *</Form.Label>
+                    <Form.Control
+                      size="sm"
+                      type="password"
+                      autoComplete="off"
+                      placeholder="Re-enter account number"
+                      value={confirmAccountNumber}
+                      onChange={(e) => setConfirmAccountNumber(e.target.value.replace(/\D/g, ""))}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div style={{ backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "0.85rem", marginBottom: "1rem" }}>
+                  <div className="small fw-bold text-secondary mb-2">
+                    Recipient Verification (Required for US Direct Deposit)
+                  </div>
+                  <div className="row g-2">
+                    <div className="col-5">
+                      <Form.Label className="small fw-semibold mb-1">Date of Birth *</Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="date"
+                        value={bankDob}
+                        onChange={(e) => setBankDob(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="col-3">
+                      <Form.Label className="small fw-semibold mb-1">SSN Last 4 *</Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="text"
+                        maxLength={4}
+                        placeholder="1234"
+                        value={bankSsnLast4}
+                        onChange={(e) => setBankSsnLast4(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                        required
+                      />
+                    </div>
+                    <div className="col-4">
+                      <Form.Label className="small fw-semibold mb-1">US Phone *</Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="tel"
+                        placeholder="202-555-0123"
+                        value={bankPhone}
+                        onChange={(e) => setBankPhone(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="col-12">
+                      <Form.Label className="small fw-semibold mb-1">US Street Address *</Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="text"
+                        placeholder="123 Main St"
+                        value={bankStreet}
+                        onChange={(e) => setBankStreet(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="col-5">
+                      <Form.Label className="small fw-semibold mb-1">City *</Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="text"
+                        value={bankCity}
+                        onChange={(e) => setBankCity(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="col-3">
+                      <Form.Label className="small fw-semibold mb-1">State *</Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="text"
+                        maxLength={2}
+                        placeholder="TX"
+                        value={bankState}
+                        onChange={(e) => setBankState(e.target.value.toUpperCase())}
+                        required
+                      />
+                    </div>
+                    <div className="col-4">
+                      <Form.Label className="small fw-semibold mb-1">ZIP *</Form.Label>
+                      <Form.Control
+                        size="sm"
+                        type="text"
+                        placeholder="78701"
+                        value={bankZip}
+                        onChange={(e) => setBankZip(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <Form.Check
+                  type="checkbox"
+                  id="ach-direct-deposit-auth"
+                  className="small text-secondary mb-3"
+                  checked={achAuthorized}
+                  onChange={(e) => setAchAuthorized(e.target.checked)}
+                  label="I authorize ELA Academy (Cooper Galvis Enterprises LLC) and its payment processor to deposit my approved earnings directly into this bank account."
+                />
+              </>
+            ) : (
+              <div style={{ backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "0.9rem", fontSize: "0.84rem", color: "#475569" }}>
+                Your hours and invoices will sync automatically with Accounting on payday and be disbursed via Check / international transfer.
+              </div>
+            )}
+
             <div className="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
-              <Button variant="light" size="sm" onClick={() => setBankDrawerOpen(false)}>
+              <Button variant="light" size="sm" onClick={() => setBankDrawerOpen(false)} disabled={saving}>
                 Cancel
               </Button>
-              <Button variant="primary" size="sm" type="submit" disabled={saving}>
-                {saving ? "Saving..." : "Save Payment Method"}
+              <Button
+                variant="primary"
+                size="sm"
+                type="submit"
+                disabled={saving}
+                style={{ backgroundColor: "var(--gusto-primary, #673de6)", borderColor: "var(--gusto-primary, #673de6)", fontWeight: 600 }}
+              >
+                {saving ? "Verifying & Linking Bank..." : paymentMethod === "Direct deposit" && isUsWorker ? "Save Direct Deposit Account" : "Save Preference"}
               </Button>
             </div>
           </Form>
