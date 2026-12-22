@@ -147,6 +147,46 @@ export const getPaymentItemDetail = async (itemId) => {
   return res.data;
 };
 
+export const getPayrollRunDetail = async (runId) => {
+  const res = await api.get(`/payroll/admin/pay/runs/${runId}`);
+  return res.data;
+};
+
+export const retryStripePayout = async (itemId) => {
+  const res = await api.post(`/payroll/admin/pay/items/${itemId}/retry-stripe-payout`);
+  return res.data;
+};
+
+export const getStripePayrollBalance = async () => {
+  const res = await api.get("/payroll/admin/pay/stripe-balance");
+  return res.data;
+};
+
+export const topupTestPayrollBalance = async (amount = 5000) => {
+  const res = await api.post("/payroll/admin/pay/test-topup", { amount });
+  return res.data;
+};
+
+export const uploadContractorInvoiceFile = async (file) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await api.post("/payroll/admin/pay/invoices/upload", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return res.data;
+};
+
+export const getContractorInvoiceFileUrl = (filePath) => {
+  const base = (api.defaults.baseURL || "").replace(/\/$/, "");
+  const token = localStorage.getItem("authToken") || "";
+  return `${base}/payroll/pay/invoices/${encodeURIComponent(filePath)}?token=${encodeURIComponent(token)}`;
+};
+
+export const adminUpdateStaffBankAccount = async (staffId, payload) => {
+  const res = await api.put(`/payroll/admin/staff/${staffId}/bank-account`, payload);
+  return res.data;
+};
+
 // ==========================================
 // Admin People (Onboard / Dismiss / Reactivate)
 // ==========================================
