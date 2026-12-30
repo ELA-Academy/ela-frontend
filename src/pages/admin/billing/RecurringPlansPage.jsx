@@ -857,7 +857,7 @@ const RecurringPlansPage = () => {
                             </Dropdown.Item>
                             <Dropdown.Item onClick={() => { setEditingPlan(plan); setShowEditModal(true); }}>
                               <Edit3 size={13} className="me-2 text-primary" />
-                              Edit Plan Dates & Details
+                              Edit Plan &amp; Charges
                             </Dropdown.Item>
                             <Dropdown.Divider className="my-1" />
                             <Dropdown.Item
