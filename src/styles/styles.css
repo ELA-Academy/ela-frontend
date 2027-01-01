@@ -60,12 +60,17 @@ body {
 /* --- Hero Section --- */
 .hero-section {
   background-color: var(--sky-blue);
-  padding: 6rem 0; /* Adjusted padding for better balance */
+  padding: 4.5rem 0 11rem; /* Extra bottom clearance so wave divider never overlaps CTA */
   min-height: 90vh;
   display: flex;
   align-items: center;
   position: relative;
   overflow: hidden;
+}
+
+.hero-section > .container {
+  position: relative;
+  z-index: 3;
 }
 
 .hero-content h1 {
@@ -120,12 +125,14 @@ body {
   overflow: hidden;
   line-height: 0;
   transform: rotate(180deg);
+  z-index: 1;
+  pointer-events: none;
 }
 .wave-divider svg {
   position: relative;
   display: block;
   width: calc(100% + 1.3px);
-  height: 150px;
+  height: clamp(64px, 12vh, 140px);
 }
 .wave-divider .shape-fill {
   fill: var(--white);

@@ -1308,11 +1308,14 @@ th.zbot-sticky-col-right, th.zbot-sticky-table-col-right-1, th.zbot-sticky-table
   }
 
   .task-detail-main,
-  .task-detail-activity {
+  .task-detail-activity,
+  .task-detail-activity-unified {
+    height: auto;
     overflow: visible;
   }
 
-  .task-detail-activity {
+  .task-detail-activity,
+  .task-detail-activity-unified {
     border-left: 0;
     border-top: 1px solid #e5e7eb;
   }
@@ -2699,8 +2702,13 @@ th.zbot-sticky-col-right, th.zbot-sticky-table-col-right-1, th.zbot-sticky-table
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
   background: #f8fafc;
+}
+
+.task-detail-activity-unified .activity-feed-section {
+  flex-shrink: 0;
 }
 
 .activity-feed-header {
@@ -2728,6 +2736,7 @@ th.zbot-sticky-col-right, th.zbot-sticky-table-col-right-1, th.zbot-sticky-table
   padding: 16px 24px;
   background: #ffffff;
   border-top: 1px solid #e2e8f0;
+  flex-shrink: 0;
 }
 
 /* History logs inside unified feed */
