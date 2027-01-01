@@ -3950,7 +3950,7 @@ const UpdatesDrawer = ({
                           ref={emailEditorRef}
                           contentEditable
                           className="cu-email-editor border rounded-2 p-2.5 bg-white text-slate-800"
-                          style={{ minHeight: "120px", maxHeight: "280px", overflowY: "auto", fontSize: "13px", outline: "none", lineHeight: "1.6" }}
+                          style={{ minHeight: "96px", maxHeight: "260px", overflowY: "auto", fontSize: "13px", outline: "none", lineHeight: "1.6" }}
                           onInput={(e) => setEmailHtmlContent(e.currentTarget.innerHTML)}
                           onPaste={handleEmailEditorPaste}
                           data-placeholder="Type your email message or paste formatted content from Outlook..."
@@ -4083,6 +4083,7 @@ const UpdatesDrawer = ({
                                         emailEditorRef.current.innerHTML = content.replace(/\n/g, '<br/>');
                                         setEmailHtmlContent(emailEditorRef.current.innerHTML);
                                       }
+                                      emailEditorRef.current?.closest(".activity-feed-editor")?.scrollIntoView({ behavior: "smooth", block: "end" });
                                     }, 50);
                                   }
                                   setCommentSendMode("email");
